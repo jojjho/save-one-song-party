@@ -5,55 +5,197 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Hôte — Save One Song Party</title>
   <style>
-    body { font-family: system-ui, sans-serif; background:#0f1117; color:#f3f4f6; margin:0; padding:24px; }
-    .top { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:16px; }
-    .code { font-size:2rem; font-weight:800; letter-spacing:4px; background:#1c2230; padding:8px 16px; border-radius:10px; }
-    .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; margin:20px 0; }
-    .choice { background:#181c26; border:1px solid #2a3246; border-radius:12px; padding:14px; }
-    .bar { height:10px; background:#6366f1; border-radius:999px; margin-top:8px; transition:width .25s; }
-    .controls { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; }
-    button { padding:12px 16px; border-radius:10px; border:0; font-weight:700; cursor:pointer; background:#2b3348; color:#fff; }
-    button.primary { background:#6366f1; }
-    button.warn { background:#d97706; }
-    .row { display:flex; gap:8px; align-items:center; margin-top:14px; flex-wrap:wrap; }
-    input { width:90px; padding:10px; border-radius:8px; border:1px solid #334155; background:#0f1117; color:#fff; font-size:16px; }
-    .qr-box { display:flex; align-items:center; gap:12px; background:#181c26; padding:10px 14px; border-radius:12px; }
+    :root {
+      --bg: #0f1117;
+      --card: #181c26;
+      --border: #2c354b;
+      --accent: #6366f1;
+      --warn: #d97706;
+      --ok: #10b981;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: #f3f4f6;
+      margin: 0;
+      padding: 24px 28px 36px;
+    }
+    .top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+    .code {
+      font-size: 2.3rem;
+      font-weight: 900;
+      letter-spacing: 5px;
+      background: #1c2230;
+      padding: 10px 18px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+    .phase-banner {
+      font-size: 1.5rem;
+      font-weight: 800;
+      color: #c7d2fe;
+      background: #1e2438;
+      padding: 12px 20px;
+      border-radius: 12px;
+      border: 1px solid #374166;
+    }
+    .qr-box {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: var(--card);
+      padding: 10px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 14px;
+      color: #cbd5e1;
+      font-size: 1rem;
+    }
+    .toolbar input {
+      width: 72px;
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #0f1117;
+      color: #fff;
+      font-size: 1.05rem;
+      font-weight: 700;
+      text-align: center;
+    }
+    .preset-btn {
+      padding: 9px 13px;
+      font-size: .95rem;
+      background: #1f2637;
+      border: 1px solid #334155;
+    }
+    .participation {
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: #94a3b8;
+      margin: 6px 0 18px;
+    }
+    /* Jusqu'à 5 choix par rangée (15 = 3x5, 10 = 2x5, 2 = duel) */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr));
+      gap: 16px;
+      margin: 12px 0 24px;
+    }
+    @media (max-width: 960px) {
+      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .choice {
+      background: var(--card);
+      border: 2px solid var(--border);
+      border-radius: 18px;
+      padding: 18px 16px;
+      min-height: 155px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      transition: transform .2s, border-color .2s, background .2s;
+    }
+    .choice.leader {
+      border-color: var(--ok);
+      background: #112622;
+      transform: translateY(-3px);
+    }
+    .choice.eliminated { opacity: .26; }
+    .choice-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+    }
+    .num { font-size: 2.5rem; font-weight: 900; line-height: 1; color: #fff; }
+    .score { font-size: 2rem; font-weight: 900; color: #a5b4fc; line-height: 1; }
+    .leader .score { color: #34d399; }
+    .pct { font-size: .98rem; color: #94a3b8; margin-top: 6px; font-weight: 700; }
+    .bar-bg {
+      height: 18px;
+      background: #0d1017;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 10px;
+      border: 1px solid #252d40;
+    }
+    .bar { height: 100%; background: var(--accent); border-radius: 999px; transition: width .3s ease; }
+    .leader .bar { background: var(--ok); }
+    .controls { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+    button {
+      padding: 14px 20px;
+      border-radius: 12px;
+      border: 0;
+      font-weight: 800;
+      font-size: 1.05rem;
+      cursor: pointer;
+      background: #2b3348;
+      color: #fff;
+    }
+    button.primary { background: var(--accent); }
+    button.warn { background: var(--warn); }
+    .manual-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-top: 18px;
+      color: #94a3b8;
+    }
+    .manual-row button { padding: 9px 14px; font-size: .95rem; }
   </style>
 </head>
 <body>
   <div class="top">
     <div>
-      <div style="color:#9ca3af;font-size:.9rem;">SALON</div>
+      <div style="color:#9ca3af;font-size:.85rem;font-weight:700;">SALON</div>
       <div class="code" id="roomCode">----</div>
     </div>
+    <div class="phase-banner" id="phaseBanner">Manche 1 • Vote en cours</div>
     <div class="qr-box">
       <img id="qrImg" alt="QR Code" width="84" height="84" style="border-radius:8px;background:#fff;" />
       <div style="font-size:.9rem;color:#cbd5e1;">
         Scan unique en début de soirée<br/>
-        <span id="voteUrl" style="color:#94a3b8;font-size:.8rem;"></span>
+        <span id="voteUrl" style="color:#94a3b8;font-size:.78rem;"></span>
       </div>
     </div>
   </div>
 
-  <div class="row">
-    <label>Année : <input id="yearInput" type="number" value="1999" /></label>
-    <label>Nb choix : <input id="countInput" type="number" min="2" max="12" value="6" /></label>
-    <button id="initRoomBtn">Initialiser / Appliquer</button>
-    <span id="statusBadge" style="margin-left:auto;color:#a5b4fc;font-weight:700;"></span>
+  <div class="toolbar">
+    <button id="initBtn">Démarrer / Reset manche 1</button>
+    <span style="margin-left:8px;">Nb de choix :</span>
+    <button class="preset-btn" data-n="2">2 (Duel)</button>
+    <button class="preset-btn" data-n="5">5</button>
+    <button class="preset-btn" data-n="10">10 (2×5)</button>
+    <button class="preset-btn" data-n="15">15 (3×5)</button>
+    <input id="countInput" type="number" min="2" max="15" value="10" />
+    <button id="applyCountBtn" style="padding:9px 14px;font-size:.95rem;">Appliquer</button>
   </div>
 
-  <p id="participation" style="color:#9ca3af;margin-top:14px;">0 vote enregistré</p>
+  <div class="participation" id="participation">0 vote enregistré</div>
   <div class="grid" id="results"></div>
 
   <div class="controls">
-    <button class="primary" id="revealBtn">Révéler</button>
+    <button class="primary" id="revealBtn">Révéler les votes</button>
     <button class="warn" id="tiebreakBtn">Barrage égalité</button>
-    <button id="nextYearBtn">Valider & Année suivante</button>
+    <button id="nextRoundBtn">Manche suivante</button>
   </div>
 
-  <div class="row">
-    <span style="color:#9ca3af;">Trancher à la main (re-égalité) :</span>
-    <span id="manualButtons"></span>
+  <div class="manual-row" id="manualRow">
+    <span>Trancher à la main (re-égalité) :</span>
   </div>
 
   <script src="./firebase-config.js"></script>
@@ -74,71 +216,100 @@
     const roomRef = ref(db, `rooms/${room}`);
     const stateRef = ref(db, `rooms/${room}/state`);
 
-    let latestState = { year: 1999, round: 1, status: "voting", candidates: null, winner: null };
-    let latestVotes = {};
-    let latestPlayers = {};
-    let choiceCount = 6;
+    let choiceCount = 10;
+    let state = { index: 1, round: 1, status: "voting", candidates: null, winner: null };
+    let votesByTurn = {};
+    let players = {};
 
-    const roundKey = (s) => `${s.year}_${s.round}`;
+    const turnKey = (s) => `M${s.index || 1}_${s.round || 1}`;
 
     function computeScores() {
-      const key = roundKey(latestState);
-      const votes = latestVotes[key] || {};
+      const votes = votesByTurn[turnKey(state)] || {};
       const scores = {};
       for (let i = 1; i <= choiceCount; i++) scores[i] = 0;
-      let voters = 0;
+      let totalPts = 0, voters = 0;
       for (const v of Object.values(votes)) {
         if (!v || !v.choice) continue;
         voters++;
-        scores[v.choice] = (scores[v.choice] || 0) + (v.weight === 2 ? 2 : 1);
+        const w = v.weight === 2 ? 2 : 1;
+        scores[v.choice] = (scores[v.choice] || 0) + w;
+        totalPts += w;
       }
-      return { scores, voters };
+      return { scores, totalPts, voters };
     }
 
     function render() {
-      const { scores, voters } = computeScores();
-      const playerCount = Object.keys(latestPlayers).length;
-      document.getElementById("statusBadge").textContent =
-        `Tour ${latestState.round} • ${latestState.status.toUpperCase()}${latestState.winner ? ` • Gagnant #${latestState.winner}` : ""}`;
+      const { scores, totalPts, voters } = computeScores();
+      const playerCount = Object.keys(players).length;
+      const statusTxt =
+        state.status === "revealed" ? "Votes révélés" :
+        state.status === "tiebreak" ? `Barrage (tour ${state.round})` : "Débat / Vote en cours";
+
+      document.getElementById("phaseBanner").textContent = `Manche ${state.index || 1} • ${statusTxt}`;
       document.getElementById("participation").textContent =
-        `${voters} vote(s) sur ${playerCount || voters} joueur(s) connecté(s)`;
+        `${voters} vote(s) sur ${playerCount || voters} joueur(s)`;
 
-      const maxScore = Math.max(1, ...Object.values(scores));
-      const resultsEl = document.getElementById("results");
-      resultsEl.innerHTML = "";
+      const cols = Math.min(5, choiceCount);
+      const grid = document.getElementById("results");
+      grid.style.setProperty("--cols", cols);
+      grid.innerHTML = "";
 
-      const allowed = Array.isArray(latestState.candidates) ? new Set(latestState.candidates) : null;
+      const revealed = state.status === "revealed";
+      const maxPts = Math.max(1, ...Object.values(scores));
+      const allowed = Array.isArray(state.candidates) && state.candidates.length
+        ? new Set(state.candidates) : null;
+
       for (let i = 1; i <= choiceCount; i++) {
-        if (allowed && !allowed.has(i)) continue;
         const pts = scores[i] || 0;
-        const showBars = latestState.status === "revealed" || latestState.winner === i;
-        const div = document.createElement("div");
-        div.className = "choice";
-        div.innerHTML = `
-          <div style="display:flex;justify-content:space-between;">
-            <strong>Morceau #${i}</strong>
-            <span>${showBars ? `${pts} pt(s)` : "Masqué"}</span>
+        const pct = totalPts > 0 ? Math.round((pts / totalPts) * 100) : 0;
+        const isEliminated = allowed && !allowed.has(i);
+        const isWinner = state.winner === i || (revealed && !state.winner && pts === maxPts && pts > 0);
+
+        const card = document.createElement("div");
+        card.className = "choice" + (isWinner ? " leader" : "") + (isEliminated ? " eliminated" : "");
+        card.innerHTML = `
+          <div class="choice-top">
+            <span class="num">#${i}</span>
+            <span class="score">${revealed || state.winner ? `${pts} pt${pts > 1 ? "s" : ""}` : "—"}</span>
           </div>
-          <div class="bar" style="width:${showBars ? (pts / maxScore) * 100 : 0}%"></div>
+          <div>
+            <div class="pct">${revealed || state.winner ? `${pct}% des voix` : "En attente"}</div>
+            <div class="bar-bg">
+              <div class="bar" style="width:${revealed || state.winner ? (pts / maxPts) * 100 : 0}%"></div>
+            </div>
+          </div>
         `;
-        resultsEl.appendChild(div);
+        grid.appendChild(card);
       }
 
-      const manualEl = document.getElementById("manualButtons");
-      manualEl.innerHTML = "";
+      const manualRow = document.getElementById("manualRow");
+      manualRow.innerHTML = "<span>Trancher à la main (re-égalité) :</span>";
       for (let i = 1; i <= choiceCount; i++) {
         const b = document.createElement("button");
         b.textContent = `#${i}`;
         b.onclick = () => update(stateRef, { status: "revealed", winner: i });
-        manualEl.appendChild(b);
+        manualRow.appendChild(b);
       }
     }
 
-    document.getElementById("initRoomBtn").onclick = async () => {
-      const year = Number(document.getElementById("yearInput").value) || 1999;
-      choiceCount = Math.min(12, Math.max(2, Number(document.getElementById("countInput").value) || 6));
+    async function applyChoiceCount(n) {
+      const val = Math.min(15, Math.max(2, Number(n) || 10));
+      choiceCount = val;
+      document.getElementById("countInput").value = val;
+      await set(ref(db, `rooms/${room}/meta/choiceCount`), val);
+      render();
+    }
+
+    document.querySelectorAll(".preset-btn").forEach((btn) => {
+      btn.onclick = () => applyChoiceCount(btn.dataset.n);
+    });
+    document.getElementById("applyCountBtn").onclick = () => {
+      applyChoiceCount(document.getElementById("countInput").value);
+    };
+
+    document.getElementById("initBtn").onclick = async () => {
       await set(ref(db, `rooms/${room}/meta`), { createdAt: Date.now(), choiceCount });
-      await set(stateRef, { year, round: 1, status: "voting", candidates: null, winner: null });
+      await set(stateRef, { index: 1, round: 1, status: "voting", candidates: null, winner: null });
     };
 
     document.getElementById("revealBtn").onclick = () => update(stateRef, { status: "revealed" });
@@ -148,20 +319,17 @@
       const entries = Object.entries(scores).map(([k, v]) => [Number(k), v]);
       const top = Math.max(...entries.map(([, v]) => v));
       const tied = entries.filter(([, v]) => v === top && top > 0).map(([k]) => k);
-      const candidates = tied.length >= 2 ? tied : null;
       update(stateRef, {
-        round: (latestState.round || 1) + 1,
+        round: (state.round || 1) + 1,
         status: "tiebreak",
-        candidates,
+        candidates: tied.length >= 2 ? tied : null,
         winner: null
       });
     };
 
-    document.getElementById("nextYearBtn").onclick = () => {
-      const nextYear = (Number(latestState.year) || 1999) + 1;
-      document.getElementById("yearInput").value = nextYear;
+    document.getElementById("nextRoundBtn").onclick = () => {
       update(stateRef, {
-        year: nextYear,
+        index: (state.index || 1) + 1,
         round: 1,
         status: "voting",
         candidates: null,
@@ -171,13 +339,13 @@
 
     onValue(roomRef, (snap) => {
       const data = snap.val() || {};
-      if (data.meta?.choiceCount) choiceCount = data.meta.choiceCount;
-      if (data.state) {
-        latestState = data.state;
-        document.getElementById("yearInput").value = latestState.year;
+      if (data.meta?.choiceCount) {
+        choiceCount = data.meta.choiceCount;
+        document.getElementById("countInput").value = choiceCount;
       }
-      latestVotes = data.votes || {};
-      latestPlayers = data.players || {};
+      if (data.state) state = { ...state, ...data.state };
+      votesByTurn = data.votes || {};
+      players = data.players || {};
       render();
     });
   </script>
