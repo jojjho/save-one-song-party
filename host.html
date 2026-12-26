@@ -1,1 +1,185 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Hôte — Save One Song Party</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background:#0f1117; color:#f3f4f6; margin:0; padding:24px; }
+    .top { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:16px; }
+    .code { font-size:2rem; font-weight:800; letter-spacing:4px; background:#1c2230; padding:8px 16px; border-radius:10px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; margin:20px 0; }
+    .choice { background:#181c26; border:1px solid #2a3246; border-radius:12px; padding:14px; }
+    .bar { height:10px; background:#6366f1; border-radius:999px; margin-top:8px; transition:width .25s; }
+    .controls { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; }
+    button { padding:12px 16px; border-radius:10px; border:0; font-weight:700; cursor:pointer; background:#2b3348; color:#fff; }
+    button.primary { background:#6366f1; }
+    button.warn { background:#d97706; }
+    .row { display:flex; gap:8px; align-items:center; margin-top:14px; flex-wrap:wrap; }
+    input { width:90px; padding:10px; border-radius:8px; border:1px solid #334155; background:#0f1117; color:#fff; font-size:16px; }
+    .qr-box { display:flex; align-items:center; gap:12px; background:#181c26; padding:10px 14px; border-radius:12px; }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <div>
+      <div style="color:#9ca3af;font-size:.9rem;">SALON</div>
+      <div class="code" id="roomCode">----</div>
+    </div>
+    <div class="qr-box">
+      <img id="qrImg" alt="QR Code" width="84" height="84" style="border-radius:8px;background:#fff;" />
+      <div style="font-size:.9rem;color:#cbd5e1;">
+        Scan unique en début de soirée<br/>
+        <span id="voteUrl" style="color:#94a3b8;font-size:.8rem;"></span>
+      </div>
+    </div>
+  </div>
 
+  <div class="row">
+    <label>Année : <input id="yearInput" type="number" value="1999" /></label>
+    <label>Nb choix : <input id="countInput" type="number" min="2" max="12" value="6" /></label>
+    <button id="initRoomBtn">Initialiser / Appliquer</button>
+    <span id="statusBadge" style="margin-left:auto;color:#a5b4fc;font-weight:700;"></span>
+  </div>
+
+  <p id="participation" style="color:#9ca3af;margin-top:14px;">0 vote enregistré</p>
+  <div class="grid" id="results"></div>
+
+  <div class="controls">
+    <button class="primary" id="revealBtn">Révéler</button>
+    <button class="warn" id="tiebreakBtn">Barrage égalité</button>
+    <button id="nextYearBtn">Valider & Année suivante</button>
+  </div>
+
+  <div class="row">
+    <span style="color:#9ca3af;">Trancher à la main (re-égalité) :</span>
+    <span id="manualButtons"></span>
+  </div>
+
+  <script src="./firebase-config.js"></script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, set, update, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    const params = new URLSearchParams(location.search);
+    const room = (params.get("room") || "TEST").toUpperCase();
+    document.getElementById("roomCode").textContent = room;
+
+    const voteUrl = new URL(`./vote.html?room=${room}`, location.href).toString();
+    document.getElementById("voteUrl").textContent = voteUrl;
+    document.getElementById("qrImg").src = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(voteUrl)}`;
+
+    const app = initializeApp(window.FIREBASE_CONFIG);
+    const db = getDatabase(app);
+    const roomRef = ref(db, `rooms/${room}`);
+    const stateRef = ref(db, `rooms/${room}/state`);
+
+    let latestState = { year: 1999, round: 1, status: "voting", candidates: null, winner: null };
+    let latestVotes = {};
+    let latestPlayers = {};
+    let choiceCount = 6;
+
+    const roundKey = (s) => `${s.year}_${s.round}`;
+
+    function computeScores() {
+      const key = roundKey(latestState);
+      const votes = latestVotes[key] || {};
+      const scores = {};
+      for (let i = 1; i <= choiceCount; i++) scores[i] = 0;
+      let voters = 0;
+      for (const v of Object.values(votes)) {
+        if (!v || !v.choice) continue;
+        voters++;
+        scores[v.choice] = (scores[v.choice] || 0) + (v.weight === 2 ? 2 : 1);
+      }
+      return { scores, voters };
+    }
+
+    function render() {
+      const { scores, voters } = computeScores();
+      const playerCount = Object.keys(latestPlayers).length;
+      document.getElementById("statusBadge").textContent =
+        `Tour ${latestState.round} • ${latestState.status.toUpperCase()}${latestState.winner ? ` • Gagnant #${latestState.winner}` : ""}`;
+      document.getElementById("participation").textContent =
+        `${voters} vote(s) sur ${playerCount || voters} joueur(s) connecté(s)`;
+
+      const maxScore = Math.max(1, ...Object.values(scores));
+      const resultsEl = document.getElementById("results");
+      resultsEl.innerHTML = "";
+
+      const allowed = Array.isArray(latestState.candidates) ? new Set(latestState.candidates) : null;
+      for (let i = 1; i <= choiceCount; i++) {
+        if (allowed && !allowed.has(i)) continue;
+        const pts = scores[i] || 0;
+        const showBars = latestState.status === "revealed" || latestState.winner === i;
+        const div = document.createElement("div");
+        div.className = "choice";
+        div.innerHTML = `
+          <div style="display:flex;justify-content:space-between;">
+            <strong>Morceau #${i}</strong>
+            <span>${showBars ? `${pts} pt(s)` : "Masqué"}</span>
+          </div>
+          <div class="bar" style="width:${showBars ? (pts / maxScore) * 100 : 0}%"></div>
+        `;
+        resultsEl.appendChild(div);
+      }
+
+      const manualEl = document.getElementById("manualButtons");
+      manualEl.innerHTML = "";
+      for (let i = 1; i <= choiceCount; i++) {
+        const b = document.createElement("button");
+        b.textContent = `#${i}`;
+        b.onclick = () => update(stateRef, { status: "revealed", winner: i });
+        manualEl.appendChild(b);
+      }
+    }
+
+    document.getElementById("initRoomBtn").onclick = async () => {
+      const year = Number(document.getElementById("yearInput").value) || 1999;
+      choiceCount = Math.min(12, Math.max(2, Number(document.getElementById("countInput").value) || 6));
+      await set(ref(db, `rooms/${room}/meta`), { createdAt: Date.now(), choiceCount });
+      await set(stateRef, { year, round: 1, status: "voting", candidates: null, winner: null });
+    };
+
+    document.getElementById("revealBtn").onclick = () => update(stateRef, { status: "revealed" });
+
+    document.getElementById("tiebreakBtn").onclick = () => {
+      const { scores } = computeScores();
+      const entries = Object.entries(scores).map(([k, v]) => [Number(k), v]);
+      const top = Math.max(...entries.map(([, v]) => v));
+      const tied = entries.filter(([, v]) => v === top && top > 0).map(([k]) => k);
+      const candidates = tied.length >= 2 ? tied : null;
+      update(stateRef, {
+        round: (latestState.round || 1) + 1,
+        status: "tiebreak",
+        candidates,
+        winner: null
+      });
+    };
+
+    document.getElementById("nextYearBtn").onclick = () => {
+      const nextYear = (Number(latestState.year) || 1999) + 1;
+      document.getElementById("yearInput").value = nextYear;
+      update(stateRef, {
+        year: nextYear,
+        round: 1,
+        status: "voting",
+        candidates: null,
+        winner: null
+      });
+    };
+
+    onValue(roomRef, (snap) => {
+      const data = snap.val() || {};
+      if (data.meta?.choiceCount) choiceCount = data.meta.choiceCount;
+      if (data.state) {
+        latestState = data.state;
+        document.getElementById("yearInput").value = latestState.year;
+      }
+      latestVotes = data.votes || {};
+      latestPlayers = data.players || {};
+      render();
+    });
+  </script>
+</body>
+</html>
