@@ -1,1 +1,146 @@
 
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Voter — Save One Song Party</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background:#0f1117; color:#f3f4f6; margin:0; padding:18px; }
+    .wrap { max-width:480px; margin:0 auto; display:grid; gap:14px; }
+    .choices { display:grid; grid-template-columns:repeat(2, 1fr); gap:12px; }
+    button.choice { padding:22px 12px; font-size:20px; font-weight:800; border-radius:14px; border:2px solid #2d3548; background:#181c26; color:#fff; cursor:pointer; }
+    button.choice.selected { border-color:#818cf8; background:#312e81; }
+    .token-btn { padding:14px; border-radius:12px; border:0; font-weight:800; font-size:16px; cursor:pointer; background:#d97706; color:#fff; }
+    .token-btn.active { outline:3px solid #fde68a; }
+    .token-btn:disabled { opacity:.4; cursor:not-allowed; }
+    input { padding:10px 12px; border-radius:10px; border:1px solid #334155; background:#181c26; color:#fff; font-size:16px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong id="headerInfo">Salon ----</strong>
+      <span id="phaseInfo" style="color:#a5b4fc;"></span>
+    </div>
+    <input id="nameInput" maxlength="24" placeholder="Ton pseudo" />
+    <button id="tokenBtn" class="token-btn">⚡ Jeton Coup de cœur (x2)</button>
+    <div class="choices" id="choices"></div>
+    <p id="msg" style="color:#9ca3af;margin:0;"></p>
+  </div>
+
+  <script src="./firebase-config.js"></script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, set, update, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    const room = (new URLSearchParams(location.search).get("room") || "TEST").toUpperCase();
+    const playerId = localStorage.getItem("sosp_pid") || (() => {
+      const id = "p_" + crypto.randomUUID().slice(0, 8);
+      localStorage.setItem("sosp_pid", id);
+      return id;
+    })();
+
+    const app = initializeApp(window.FIREBASE_CONFIG);
+    const db = getDatabase(app);
+
+    const nameInput = document.getElementById("nameInput");
+    nameInput.value = localStorage.getItem("sosp_name") || "";
+
+    let state = { year: 1999, round: 1, status: "voting", candidates: null, winner: null };
+    let choiceCount = 6;
+    let tokenUsed = false;
+    let useTokenThisRound = false;
+    let selectedChoice = null;
+
+    function playerName() {
+      const v = nameInput.value.trim() || "Joueur";
+      localStorage.setItem("sosp_name", v);
+      return v;
+    }
+
+    async function sendVote(choice) {
+      if (state.status === "revealed" || state.status === "done") return;
+      selectedChoice = choice;
+      const key = `${state.year}_${state.round}`;
+      await set(ref(db, `rooms/${room}/votes/${key}/${playerId}`), {
+        choice,
+        weight: useTokenThisRound && !tokenUsed ? 2 : 1
+      });
+      await set(ref(db, `rooms/${room}/players/${playerId}`), {
+        name: playerName(),
+        tokenUsed
+      });
+      document.getElementById("msg").textContent =
+        `Vote enregistré : #${choice} (${useTokenThisRound && !tokenUsed ? "x2 actif" : "x1"}) — modifiable jusqu'à la révélation.`;
+      renderChoices();
+    }
+
+    document.getElementById("tokenBtn").onclick = () => {
+      if (tokenUsed) return;
+      useTokenThisRound = !useTokenThisRound;
+      document.getElementById("tokenBtn").classList.toggle("active", useTokenThisRound);
+      if (selectedChoice) sendVote(selectedChoice);
+    };
+
+    nameInput.onchange = () => {
+      update(ref(db, `rooms/${room}/players/${playerId}`), { name: playerName(), tokenUsed });
+    };
+
+    function renderChoices() {
+      document.getElementById("headerInfo").textContent = `Salon ${room} • ${state.year}`;
+      document.getElementById("phaseInfo").textContent =
+        state.status === "tiebreak" ? `BARRAGE (Tour ${state.round})` : state.status.toUpperCase();
+
+      const tokenBtn = document.getElementById("tokenBtn");
+      tokenBtn.disabled = tokenUsed || state.status === "revealed";
+      tokenBtn.textContent = tokenUsed ? "⚡ Jeton déjà utilisé" : "⚡ Jeton Coup de cœur (x2)";
+
+      const list = Array.isArray(state.candidates) && state.candidates.length
+        ? state.candidates
+        : Array.from({ length: choiceCount }, (_, i) => i + 1);
+
+      const container = document.getElementById("choices");
+      container.innerHTML = "";
+      for (const n of list) {
+        const b = document.createElement("button");
+        b.className = "choice" + (selectedChoice === n ? " selected" : "");
+        b.textContent = `#${n}`;
+        b.disabled = state.status === "revealed" || state.status === "done";
+        b.onclick = () => sendVote(n);
+        container.appendChild(b);
+      }
+    }
+
+    onValue(ref(db, `rooms/${room}/meta/choiceCount`), (s) => {
+      if (s.val()) { choiceCount = s.val(); renderChoices(); }
+    });
+
+    onValue(ref(db, `rooms/${room}/players/${playerId}`), (s) => {
+      const p = s.val();
+      if (p && typeof p.tokenUsed === "boolean") {
+        tokenUsed = p.tokenUsed;
+        if (tokenUsed) useTokenThisRound = false;
+        renderChoices();
+      }
+    });
+
+    onValue(ref(db, `rooms/${room}/state`), (s) => {
+      const next = s.val();
+      if (!next) return;
+      const changedTurn = next.year !== state.year || next.round !== state.round;
+      state = next;
+      if (changedTurn) {
+        if (useTokenThisRound && !tokenUsed) {
+          tokenUsed = true;
+          update(ref(db, `rooms/${room}/players/${playerId}`), { name: playerName(), tokenUsed: true });
+        }
+        useTokenThisRound = false;
+        selectedChoice = null;
+        document.getElementById("msg").textContent = "";
+      }
+      renderChoices();
+    });
+  </script>
+</body>
+</html>
