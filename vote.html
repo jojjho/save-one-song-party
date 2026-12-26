@@ -124,4 +124,142 @@
 
   <script src="./firebase-config.js"></script>
   <script type="module">
-    import { initializeApp } from "
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, set, update, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    const room = (new URLSearchParams(location.search).get("room") || "TEST").toUpperCase();
+    const playerId = localStorage.getItem("sosp_pid") || (() => {
+      const id = "p_" + crypto.randomUUID().slice(0, 8);
+      localStorage.setItem("sosp_pid", id);
+      return id;
+    })();
+
+    const app = initializeApp(window.FIREBASE_CONFIG);
+    const db = getDatabase(app);
+
+    const nameInput = document.getElementById("nameInput");
+    nameInput.value = localStorage.getItem("sosp_name") || "";
+
+    let state = { index: 1, round: 1, status: "voting", candidates: null, winner: null };
+    let choiceCount = 10;
+    let tokenUsed = false;
+    let useTokenThisRound = false;
+    let selectedChoice = null;
+    let lastTurnKey = null;
+
+    const turnKey = (s) => `M${Number(s.index) || 1}_${Number(s.round) || 1}`;
+
+    function playerName() {
+      const v = nameInput.value.trim() || "Joueur";
+      localStorage.setItem("sosp_name", v);
+      return v;
+    }
+
+    async function sendVote(choice) {
+      if (state.status === "revealed" || state.status === "done") return;
+      selectedChoice = choice;
+      const weight = useTokenThisRound && !tokenUsed ? 2 : 1;
+
+      await set(ref(db, `rooms/${room}/votes/${turnKey(state)}/${playerId}`), {
+        choice,
+        weight
+      });
+      await set(ref(db, `rooms/${room}/players/${playerId}`), {
+        name: playerName(),
+        tokenUsed
+      });
+
+      document.getElementById("msg").textContent =
+        `Vote enregistré : #${choice} (${weight === 2 ? "x2 actif" : "x1"}) — modifiable jusqu'à la révélation.`;
+      renderChoices();
+    }
+
+    document.getElementById("tokenBtn").onclick = () => {
+      if (tokenUsed || state.status === "revealed") return;
+      useTokenThisRound = !useTokenThisRound;
+      document.getElementById("tokenBtn").classList.toggle("active", useTokenThisRound);
+      if (selectedChoice) sendVote(selectedChoice);
+    };
+
+    nameInput.onchange = () => {
+      update(ref(db, `rooms/${room}/players/${playerId}`), { name: playerName(), tokenUsed });
+    };
+
+    function renderChoices() {
+      document.getElementById("headerInfo").textContent = `Salon ${room} • Manche ${state.index || 1}`;
+      document.getElementById("phaseInfo").textContent =
+        state.status === "tiebreak" ? `BARRAGE (Tour ${state.round || 1})` :
+        state.status === "revealed" ? "RÉVÉLÉ" : "VOTE";
+
+      const tokenBtn = document.getElementById("tokenBtn");
+      tokenBtn.disabled = tokenUsed || state.status === "revealed" || state.status === "done";
+      tokenBtn.classList.toggle("active", useTokenThisRound && !tokenUsed);
+      tokenBtn.textContent = tokenUsed
+        ? "⚡ Jeton déjà utilisé"
+        : useTokenThisRound
+          ? "⚡ Jeton Coup de cœur ACTIVÉ (x2)"
+          : "⚡ Jeton Coup de cœur (x2)";
+
+      const list = Array.isArray(state.candidates) && state.candidates.length
+        ? state.candidates
+        : Array.from({ length: choiceCount }, (_, i) => i + 1);
+
+      const cols = Math.min(5, list.length || choiceCount);
+      const container = document.getElementById("choices");
+      container.style.setProperty("--cols", cols);
+      container.innerHTML = "";
+
+      const locked = state.status === "revealed" || state.status === "done";
+      for (const n of list) {
+        const b = document.createElement("button");
+        b.className = "choice" + (selectedChoice === n ? " selected" : "");
+        b.textContent = `#${n}`;
+        b.disabled = locked;
+        b.onclick = () => sendVote(n);
+        container.appendChild(b);
+      }
+    }
+
+    onValue(ref(db, `rooms/${room}/meta/choiceCount`), (s) => {
+      const val = Number(s.val());
+      if (val >= 2 && val <= 15) {
+        choiceCount = val;
+        renderChoices();
+      }
+    });
+
+    onValue(ref(db, `rooms/${room}/players/${playerId}`), (s) => {
+      const p = s.val();
+      if (p && typeof p.tokenUsed === "boolean") {
+        tokenUsed = p.tokenUsed;
+        if (tokenUsed) useTokenThisRound = false;
+        renderChoices();
+      }
+    });
+
+    onValue(ref(db, `rooms/${room}/state`), (s) => {
+      const next = s.val();
+      if (!next) return;
+
+      const newKey = turnKey(next);
+      const changedTurn = lastTurnKey !== null && lastTurnKey !== newKey;
+      lastTurnKey = newKey;
+      state = { ...state, ...next };
+
+      if (changedTurn) {
+        if (useTokenThisRound && !tokenUsed) {
+          tokenUsed = true;
+          update(ref(db, `rooms/${room}/players/${playerId}`), {
+            name: playerName(),
+            tokenUsed: true
+          });
+        }
+        useTokenThisRound = false;
+        selectedChoice = null;
+        document.getElementById("msg").textContent = `Nouvelle manche : M${next.index}`;
+      }
+      renderChoices();
+    });
+  </script>
+</body>
+</html>
