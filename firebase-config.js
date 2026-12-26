@@ -1,4 +1,3 @@
-javascript
 
 window.FIREBASE_CONFIGst = {
     apiKey: "AIzaSyC2IwrKL38d14x8Qa_3WCPvVafL_AREdnY",
