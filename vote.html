@@ -1,4 +1,3 @@
-
 <!doctype html>
 <html lang="fr">
 <head>
@@ -6,27 +5,121 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Voter — Save One Song Party</title>
   <style>
-    body { font-family: system-ui, sans-serif; background:#0f1117; color:#f3f4f6; margin:0; padding:18px; }
-    .wrap { max-width:480px; margin:0 auto; display:grid; gap:14px; }
-    .choices { display:grid; grid-template-columns:repeat(2, 1fr); gap:12px; }
-    button.choice { padding:22px 12px; font-size:20px; font-weight:800; border-radius:14px; border:2px solid #2d3548; background:#181c26; color:#fff; cursor:pointer; }
-    button.choice.selected { border-color:#818cf8; background:#312e81; }
-    .token-btn { padding:14px; border-radius:12px; border:0; font-weight:800; font-size:16px; cursor:pointer; background:#d97706; color:#fff; }
-    .token-btn.active { outline:3px solid #fde68a; }
-    .token-btn:disabled { opacity:.4; cursor:not-allowed; }
-    input { padding:10px 12px; border-radius:10px; border:1px solid #334155; background:#181c26; color:#fff; font-size:16px; }
+    :root {
+      --bg: #0f1117;
+      --card: #181c26;
+      --border: #2d3548;
+      --accent: #6366f1;
+      --warn: #d97706;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: #f3f4f6;
+      margin: 0;
+      padding: 16px;
+    }
+    .wrap {
+      max-width: 780px;
+      margin: 0 auto;
+      display: grid;
+      gap: 14px;
+    }
+    .top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .phase {
+      color: #a5b4fc;
+      font-weight: 800;
+      background: #1c2235;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: .9rem;
+    }
+    input {
+      width: 100%;
+      padding: 11px 13px;
+      border-radius: 10px;
+      border: 1px solid #334155;
+      background: var(--card);
+      color: #fff;
+      font-size: 16px;
+    }
+    .token-btn {
+      width: 100%;
+      padding: 14px;
+      border-radius: 12px;
+      border: 0;
+      font-weight: 800;
+      font-size: 16px;
+      cursor: pointer;
+      background: var(--warn);
+      color: #fff;
+    }
+    .token-btn.active { outline: 3px solid #fde68a; }
+    .token-btn:disabled { opacity: .4; cursor: not-allowed; }
+    .hint {
+      font-size: .85rem;
+      color: #94a3b8;
+      text-align: center;
+    }
+    /* Grille alignée sur l'écran hôte : jusqu'à 5 par rangée */
+    .choices {
+      display: grid;
+      grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 560px) {
+      .choices {
+        grid-template-columns: repeat(min(var(--cols, 5), 3), minmax(0, 1fr));
+      }
+    }
+    button.choice {
+      padding: 20px 8px;
+      font-size: 20px;
+      font-weight: 900;
+      border-radius: 14px;
+      border: 2px solid var(--border);
+      background: var(--card);
+      color: #fff;
+      cursor: pointer;
+      transition: transform .1s, border-color .15s, background .15s;
+    }
+    button.choice:active { transform: scale(.97); }
+    button.choice.selected {
+      border-color: #818cf8;
+      background: #312e81;
+    }
+    button.choice:disabled {
+      opacity: .45;
+      cursor: not-allowed;
+    }
+    #msg {
+      color: #cbd5e1;
+      margin: 0;
+      font-size: .95rem;
+      min-height: 1.3em;
+    }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <div style="display:flex;justify-content:space-between;align-items:center;">
-      <strong id="headerInfo">Salon ----</strong>
-      <span id="phaseInfo" style="color:#a5b4fc;"></span>
+    <div class="top">
+      <strong id="headerInfo" style="font-size:1.15rem;">Salon ---- • Manche 1</strong>
+      <span class="phase" id="phaseInfo">VOTE</span>
     </div>
+
     <input id="nameInput" maxlength="24" placeholder="Ton pseudo" />
     <button id="tokenBtn" class="token-btn">⚡ Jeton Coup de cœur (x2)</button>
+    <div class="hint">Ordre identique à l’écran hôte (gauche → droite, rangée par rangée)</div>
+
     <div class="choices" id="choices"></div>
-    <p id="msg" style="color:#9ca3af;margin:0;"></p>
+    <p id="msg"></p>
   </div>
 
   <script src="./firebase-config.js"></script>
@@ -47,11 +140,13 @@
     const nameInput = document.getElementById("nameInput");
     nameInput.value = localStorage.getItem("sosp_name") || "";
 
-    let state = { year: 1999, round: 1, status: "voting", candidates: null, winner: null };
-    let choiceCount = 6;
+    let state = { index: 1, round: 1, status: "voting", candidates: null, winner: null };
+    let choiceCount = 10;
     let tokenUsed = false;
     let useTokenThisRound = false;
     let selectedChoice = null;
+
+    const turnKey = (s) => `M${s.index || 1}_${s.round || 1}`;
 
     function playerName() {
       const v = nameInput.value.trim() || "Joueur";
@@ -62,22 +157,24 @@
     async function sendVote(choice) {
       if (state.status === "revealed" || state.status === "done") return;
       selectedChoice = choice;
-      const key = `${state.year}_${state.round}`;
-      await set(ref(db, `rooms/${room}/votes/${key}/${playerId}`), {
+      const weight = useTokenThisRound && !tokenUsed ? 2 : 1;
+
+      await set(ref(db, `rooms/${room}/votes/${turnKey(state)}/${playerId}`), {
         choice,
-        weight: useTokenThisRound && !tokenUsed ? 2 : 1
+        weight
       });
       await set(ref(db, `rooms/${room}/players/${playerId}`), {
         name: playerName(),
         tokenUsed
       });
+
       document.getElementById("msg").textContent =
-        `Vote enregistré : #${choice} (${useTokenThisRound && !tokenUsed ? "x2 actif" : "x1"}) — modifiable jusqu'à la révélation.`;
+        `Vote enregistré : #${choice} (${weight === 2 ? "x2 actif" : "x1"}) — modifiable jusqu'à la révélation.`;
       renderChoices();
     }
 
     document.getElementById("tokenBtn").onclick = () => {
-      if (tokenUsed) return;
+      if (tokenUsed || state.status === "revealed") return;
       useTokenThisRound = !useTokenThisRound;
       document.getElementById("tokenBtn").classList.toggle("active", useTokenThisRound);
       if (selectedChoice) sendVote(selectedChoice);
@@ -88,32 +185,46 @@
     };
 
     function renderChoices() {
-      document.getElementById("headerInfo").textContent = `Salon ${room} • ${state.year}`;
+      document.getElementById("headerInfo").textContent = `Salon ${room} • Manche ${state.index || 1}`;
       document.getElementById("phaseInfo").textContent =
-        state.status === "tiebreak" ? `BARRAGE (Tour ${state.round})` : state.status.toUpperCase();
+        state.status === "tiebreak" ? `BARRAGE (Tour ${state.round || 1})` :
+        state.status === "revealed" ? "RÉVÉLÉ" : "VOTE";
 
       const tokenBtn = document.getElementById("tokenBtn");
-      tokenBtn.disabled = tokenUsed || state.status === "revealed";
-      tokenBtn.textContent = tokenUsed ? "⚡ Jeton déjà utilisé" : "⚡ Jeton Coup de cœur (x2)";
+      tokenBtn.disabled = tokenUsed || state.status === "revealed" || state.status === "done";
+      tokenBtn.classList.toggle("active", useTokenThisRound && !tokenUsed);
+      tokenBtn.textContent = tokenUsed
+        ? "⚡ Jeton déjà utilisé"
+        : useTokenThisRound
+          ? "⚡ Jeton Coup de cœur ACTIVÉ (x2)"
+          : "⚡ Jeton Coup de cœur (x2)";
 
       const list = Array.isArray(state.candidates) && state.candidates.length
         ? state.candidates
         : Array.from({ length: choiceCount }, (_, i) => i + 1);
 
+      const cols = Math.min(5, list.length || choiceCount);
       const container = document.getElementById("choices");
+      container.style.setProperty("--cols", cols);
       container.innerHTML = "";
+
+      const locked = state.status === "revealed" || state.status === "done";
       for (const n of list) {
         const b = document.createElement("button");
         b.className = "choice" + (selectedChoice === n ? " selected" : "");
         b.textContent = `#${n}`;
-        b.disabled = state.status === "revealed" || state.status === "done";
+        b.disabled = locked;
         b.onclick = () => sendVote(n);
         container.appendChild(b);
       }
     }
 
     onValue(ref(db, `rooms/${room}/meta/choiceCount`), (s) => {
-      if (s.val()) { choiceCount = s.val(); renderChoices(); }
+      const val = Number(s.val());
+      if (val >= 2 && val <= 15) {
+        choiceCount = val;
+        renderChoices();
+      }
     });
 
     onValue(ref(db, `rooms/${room}/players/${playerId}`), (s) => {
@@ -128,12 +239,16 @@
     onValue(ref(db, `rooms/${room}/state`), (s) => {
       const next = s.val();
       if (!next) return;
-      const changedTurn = next.year !== state.year || next.round !== state.round;
-      state = next;
+      const changedTurn = turnKey(next) !== turnKey(state);
+      state = { ...state, ...next };
+
       if (changedTurn) {
         if (useTokenThisRound && !tokenUsed) {
           tokenUsed = true;
-          update(ref(db, `rooms/${room}/players/${playerId}`), { name: playerName(), tokenUsed: true });
+          update(ref(db, `rooms/${room}/players/${playerId}`), {
+            name: playerName(),
+            tokenUsed: true
+          });
         }
         useTokenThisRound = false;
         selectedChoice = null;
