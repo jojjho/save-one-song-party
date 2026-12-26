@@ -1,3 +1,5 @@
+javascript
+
 window.FIREBASE_CONFIGst = {
     apiKey: "AIzaSyC2IwrKL38d14x8Qa_3WCPvVafL_AREdnY",
     authDomain: "save-one-game-a8a01.firebaseapp.com",
