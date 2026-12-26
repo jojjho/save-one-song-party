@@ -327,9 +327,10 @@
       });
     };
 
-    document.getElementById("nextRoundBtn").onclick = () => {
-      update(stateRef, {
-        index: (state.index || 1) + 1,
+    document.getElementById("nextRoundBtn").onclick = async () => {
+      const nextIndex = (Number(state.index) || 1) + 1;
+      await set(stateRef, {
+        index: nextIndex,
         round: 1,
         status: "voting",
         candidates: null,
