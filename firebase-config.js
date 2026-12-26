@@ -1,5 +1,5 @@
 
-window.FIREBASE_CONFIGst = {
+window.FIREBASE_CONFIG = {
     apiKey: "AIzaSyC2IwrKL38d14x8Qa_3WCPvVafL_AREdnY",
     authDomain: "save-one-game-a8a01.firebaseapp.com",
     databaseURL: "https://save-one-game-a8a01-default-rtdb.europe-west1.firebasedatabase.app",
